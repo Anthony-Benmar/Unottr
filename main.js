@@ -2,6 +2,9 @@
   const headerMount = document.getElementById("site-header");
   const pageMount = document.getElementById("route-content");
   const footerMount = document.getElementById("site-footer");
+  const scriptUrl = document.currentScript?.src;
+  const appBasePath = scriptUrl ? new URL(".", scriptUrl).pathname : "/";
+  const routePrefix = appBasePath === "/" ? "" : appBasePath.replace(/\/$/, "");
   const prefersReducedMotion = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
   const clamp = (value, min, max) => Math.min(max, Math.max(min, value));
   const setStoryStep = (buttons, activeIndex) => {
@@ -32,9 +35,39 @@
 
   function navigateToRoute(path, options = {}) {
     const normalized = normalizePath(path);
-    const basePath = window.location.protocol === "file:" ? window.location.pathname : "/";
-    window.history.pushState({ route: normalized }, "", `${basePath}#${normalized}`);
+    window.history.pushState({ route: normalized }, "", `${appBasePath}#${normalized}`);
     renderRoute(normalized, options);
+  }
+
+  function resolveAssetPath(path) {
+    if (/^\/(?:images|blog|_next)\//.test(path)) {
+      return `${appBasePath}${path.slice(1)}`;
+    }
+    return path;
+  }
+
+  function resolvePageAssets(scope) {
+    if (!routePrefix) return;
+    scope.querySelectorAll("[src], [poster]").forEach((element) => {
+      ["src", "poster"].forEach((attribute) => {
+        const path = element.getAttribute(attribute);
+        if (path) element.setAttribute(attribute, resolveAssetPath(path));
+      });
+    });
+    scope.querySelectorAll("[srcset]").forEach((element) => {
+      const srcset = element.getAttribute("srcset");
+      if (!srcset) return;
+      element.setAttribute(
+        "srcset",
+        srcset.replace(/(^|,\s*)(\/(?:images|blog|_next)\/)/g, (_, separator, path) => `${separator}${resolveAssetPath(path)}`)
+      );
+    });
+    scope.querySelectorAll('a[href^="/images/"], a[href^="/blog/"], a[href^="/_next/"]').forEach((element) => {
+      const path = element.getAttribute("href");
+      if (path && /\.[a-z0-9]{2,5}(?:[?#]|$)/i.test(path)) {
+        element.setAttribute("href", resolveAssetPath(path));
+      }
+    });
   }
 
   let pages = new Map();
@@ -50,7 +83,11 @@
       const route = window.location.hash.slice(1).split("#", 1)[0];
       return normalizePath(route);
     }
-    return normalizePath(window.location.pathname.replace(/\/index\.html$/i, ""));
+    const path = normalizePath(window.location.pathname.replace(/\/index\.html$/i, ""));
+    if (routePrefix && (path === routePrefix || path.startsWith(`${routePrefix}/`))) {
+      return normalizePath(path.slice(routePrefix.length));
+    }
+    return path;
   }
 
   function scrollToTop() {
@@ -291,6 +328,7 @@
     const description = document.querySelector('meta[name="description"]');
     if (description && page.description) description.content = page.description;
     pageMount.innerHTML = page.mainHtml;
+    resolvePageAssets(pageMount);
     if (normalized === "/download") {
       [...pageMount.querySelectorAll("h2")].find((heading) => heading.textContent.trim() === "Requirements")?.setAttribute("id", "requirements");
     }
@@ -413,7 +451,7 @@
 
   async function start() {
     // Hash routes keep every page reloadable on a basic static file server.
-    const response = await fetch("/content/site-data.json");
+    const response = await fetch(`${appBasePath}content/site-data.json`);
     if (!response.ok) throw new Error(`Could not load local route content (${response.status}).`);
     const siteData = await response.json();
     if (!Array.isArray(siteData.routes) || !siteData.headerHtml || !siteData.footerHtml) {
