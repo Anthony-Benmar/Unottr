@@ -1,0 +1,34 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 960 460" role="img" aria-labelledby="t d" font-family="Helvetica, Arial, sans-serif">
+  <title id="t">Built-in assistants versus one library</title>
+  <desc id="d">Left: three separate boxes, each assistant sees only its own platform's meetings. Right: one library that takes meetings from every platform, in-person recordings and files.</desc>
+  <rect width="960" height="460" fill="#f4f0ff"/>
+  <text x="40" y="44" font-size="13" font-weight="700" letter-spacing="1.5" fill="#6f6483">BUILT-IN ASSISTANTS</text>
+  <text x="520" y="44" font-size="13" font-weight="700" letter-spacing="1.5" fill="#5136bd">ONE LOCAL LIBRARY</text>
+  <line x1="480" y1="28" x2="480" y2="432" stroke="#d8cfeb" stroke-width="2" stroke-dasharray="4 6"/>
+  <g font-size="15" fill="#35264f">
+    <rect x="40" y="70" width="400" height="92" rx="16" fill="#fffaff" stroke="#bfb2e0" stroke-width="2"/>
+    <text x="64" y="104" font-weight="700">Meet meetings</text>
+    <text x="64" y="132" fill="#554a67">Gemini notes, Meet only</text>
+    <rect x="40" y="184" width="400" height="92" rx="16" fill="#fffaff" stroke="#bfb2e0" stroke-width="2"/>
+    <text x="64" y="218" font-weight="700">Teams meetings</text>
+    <text x="64" y="246" fill="#554a67">Copilot recap, Teams only</text>
+    <rect x="40" y="298" width="400" height="92" rx="16" fill="#fffaff" stroke="#bfb2e0" stroke-width="2"/>
+    <text x="64" y="332" font-weight="700">Zoom meetings</text>
+    <text x="64" y="360" fill="#554a67">AI Companion; My Notes reaches further</text>
+    <text x="40" y="420" font-size="13" fill="#6f6483">Each answer is limited to what that product captured.</text>
+  </g>
+  <g font-size="14" fill="#35264f">
+    <rect x="520" y="70" width="190" height="44" rx="22" fill="#e9e2ff"/><text x="615" y="98" text-anchor="middle">Meet</text>
+    <rect x="730" y="70" width="190" height="44" rx="22" fill="#e9e2ff"/><text x="825" y="98" text-anchor="middle">Teams</text>
+    <rect x="520" y="126" width="190" height="44" rx="22" fill="#e9e2ff"/><text x="615" y="154" text-anchor="middle">Zoom</text>
+    <rect x="730" y="126" width="190" height="44" rx="22" fill="#e9e2ff"/><text x="825" y="154" text-anchor="middle">In person</text>
+    <rect x="520" y="182" width="400" height="44" rx="22" fill="#e9e2ff"/><text x="720" y="210" text-anchor="middle">Files: OBS, lectures, interviews</text>
+  </g>
+  <path d="M720 232 v28" stroke="#6848c7" stroke-width="3"/>
+  <path d="M712 254 l8 10 l8 -10" fill="none" stroke="#6848c7" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/>
+  <rect x="520" y="272" width="400" height="118" rx="20" fill="#31245f"/>
+  <text x="544" y="306" font-size="16" font-weight="700" fill="#fff">One library on your machine</text>
+  <text x="544" y="334" font-size="14" fill="#d6c8ff">Transcripts, speakers, voiceprints, search</text>
+  <text x="544" y="360" font-size="14" fill="#d6c8ff">Ask across all of it, every claim cited</text>
+  <text x="520" y="420" font-size="13" fill="#6f6483">Capture on Mac and Windows is not built yet; import works.</text>
+</svg>
