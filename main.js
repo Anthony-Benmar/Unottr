@@ -6,8 +6,85 @@
   const appBasePath = scriptUrl ? new URL(".", scriptUrl).pathname : "/";
   const routePrefix = appBasePath === "/" ? "" : appBasePath.replace(/\/$/, "");
   const prefersReducedMotion = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+  const translationAttributes = ["alt", "aria-label", "placeholder", "title"];
+  const originalTextNodes = new WeakMap();
+  const originalAttributes = new WeakMap();
+  let language = "en";
+  let translations = null;
   const clamp = (value, min, max) => Math.min(max, Math.max(min, value));
+
+  function translateText(text) {
+    const key = text.replace(/\s+/g, " ").trim();
+    const translated = translations?.[key];
+    if (!translated) return text;
+    return text.replace(/^(\s*)[\s\S]*?(\s*)$/, (_, before, after) => `${before}${translated}${after}`);
+  }
+
+  function translateScope(scope) {
+    if (language !== "es" || !translations) return;
+    const walker = document.createTreeWalker(scope, NodeFilter.SHOW_TEXT);
+    while (walker.nextNode()) {
+      const node = walker.currentNode;
+      if (!node.parentElement?.closest("svg, script, style, code, pre, kbd, samp, .language-switch")) {
+        if (!originalTextNodes.has(node)) originalTextNodes.set(node, node.nodeValue);
+        node.nodeValue = translateText(originalTextNodes.get(node));
+      }
+    }
+    scope.querySelectorAll(translationAttributes.map((attribute) => `[${attribute}]`).join(",")).forEach((element) => {
+      if (element.closest("svg, code, pre, kbd, samp, .language-switch")) return;
+      if (!originalAttributes.has(element)) originalAttributes.set(element, {});
+      const originals = originalAttributes.get(element);
+      translationAttributes.forEach((attribute) => {
+        const value = element.getAttribute(attribute);
+        if (value) {
+          if (!(attribute in originals)) originals[attribute] = value;
+          element.setAttribute(attribute, translateText(originals[attribute]));
+        }
+      });
+    });
+    const manifestoWords = scope.querySelectorAll("#manifesto-title .scroll-word");
+    const spanishWords = ["La", "reunión", "termina.", "El", "contexto", "no", "debería."];
+    if (manifestoWords.length === spanishWords.length) {
+      manifestoWords.forEach((word, index) => {
+        const label = word.querySelector("em") || word.firstElementChild;
+        if (label) label.textContent = spanishWords[index];
+      });
+    }
+  }
+
+  async function loadSpanish() {
+    if (translations) return;
+    const response = await fetch(`${appBasePath}content/translations-es.json`);
+    if (!response.ok) throw new Error(`Could not load Spanish translations (${response.status}).`);
+    const data = await response.json();
+    if (!data || typeof data !== "object" || Array.isArray(data)) {
+      throw new Error("Spanish translations are invalid.");
+    }
+    translations = data;
+  }
+
+  function addLanguageSwitch() {
+    const controls = headerMount.querySelector("header > div > div");
+    if (!controls) throw new Error("The header language controls are missing.");
+    const container = document.createElement("div");
+    container.className = "language-switch";
+    container.setAttribute("role", "group");
+    container.setAttribute("aria-label", language === "es" ? "Idioma" : "Language");
+    for (const code of ["en", "es"]) {
+      const button = document.createElement("button");
+      button.type = "button";
+      button.dataset.language = code;
+      button.lang = code;
+      button.textContent = code.toUpperCase();
+      button.setAttribute("aria-label", code === "en" ? "English" : "Español");
+      button.setAttribute("aria-pressed", String(code === language));
+      container.append(button);
+    }
+    controls.prepend(container);
+  }
   const setStoryStep = (buttons, activeIndex) => {
+    const section = buttons[0]?.closest("[data-story-container]");
+    if (section?.dataset.storyActive === String(activeIndex)) return;
     buttons.forEach((button, index) => {
       const active = index === activeIndex;
       if (active) button.setAttribute("aria-current", "step");
@@ -17,11 +94,53 @@
       button.classList.toggle("max-lg:text-white", active);
       button.classList.toggle("max-lg:border-rule", !active);
       button.classList.toggle("max-lg:text-ink-body", !active);
-      button.querySelector(".step-index")?.classList.toggle("text-ink-faint", !active);
-      button.querySelector(".step-index")?.classList.toggle("text-lilac", active);
-      button.querySelector(".heading")?.classList.toggle("text-ink", active);
-      button.querySelector(".heading")?.classList.toggle("text-ink-body", !active);
+      const stepIndex = button.querySelector(".step-index");
+      const heading = button.querySelector(".heading");
+      if (section?.id === "how-it-works") {
+        stepIndex?.classList.remove("text-ink-faint", "text-lilac", "max-lg:text-lilac");
+        stepIndex?.classList.toggle("text-ink", active);
+        stepIndex?.classList.toggle("text-ink-muted", !active);
+        stepIndex?.classList.toggle("max-lg:text-white", active);
+        heading?.classList.toggle("max-lg:text-white", active);
+        heading?.classList.toggle("group-hover:text-ink", !active);
+      } else {
+        stepIndex?.classList.toggle("text-ink-faint", !active);
+        stepIndex?.classList.toggle("text-lilac", active);
+      }
+      heading?.classList.toggle("text-ink", active);
+      heading?.classList.toggle("text-ink-muted", !active);
+      const description = button.querySelector("[data-story-description]");
+      if (description) description.style.display = active ? "" : "none";
     });
+    if (!section) return;
+    section.dataset.storyActive = String(activeIndex);
+    if (section.id !== "how-it-works") return;
+    const step = storySteps[activeIndex];
+    const panel = section.querySelector("[data-story-panel]");
+    const mobileDescription = section.querySelector("[aria-live]");
+    if (mobileDescription) mobileDescription.textContent = step.description;
+    section.querySelectorAll("aside > span").forEach((item, index) => {
+      const active = index === [0, 0, 1, 2, 4][activeIndex];
+      item.classList.toggle("bg-app-hover", active);
+      item.classList.toggle("text-app-text", active);
+      item.classList.toggle("text-app-muted", !active);
+    });
+    if (panel) {
+      panel.innerHTML = step.panelHtml;
+      resolvePageAssets(panel);
+      translateScope(panel);
+      if (!prefersReducedMotion && panel.animate) {
+        panel.getAnimations().forEach((animation) => animation.cancel());
+        panel.animate(
+          [{ opacity: 0, transform: "translateY(8px)" }, { opacity: 1, transform: "translateY(0)" }],
+          { duration: 240, easing: "ease-out" }
+        );
+      }
+    }
+    if (language === "es") {
+      buttons.forEach((button) => translateScope(button));
+      if (mobileDescription) mobileDescription.textContent = translateText(step.description);
+    }
   };
   const normalizePath = (path) => {
     let decoded = path;
@@ -40,7 +159,7 @@
   }
 
   function resolveAssetPath(path) {
-    if (/^\/(?:images|blog|_next)\//.test(path)) {
+    if (/^\/(?:images|blog|_next)\//.test(path) || path === "/unottr-mark.svg") {
       return `${appBasePath}${path.slice(1)}`;
     }
     return path;
@@ -71,6 +190,7 @@
   }
 
   let pages = new Map();
+  let storySteps = [];
   let smoothScroll = null;
   let revealObserver = null;
   let wordObserver = null;
@@ -231,8 +351,8 @@
       const progress = clamp(-bounds.top / travel, 0, 1);
       const viewport = window.innerHeight;
       if (opening) opening.style.opacity = String(clamp(1 - progress * 3.1, 0, 1));
-      if (sky) sky.style.transform = `translate3d(0, ${-progress * viewport * 0.06}px, 0)`;
-      if (peak) peak.style.setProperty("--tw-translate-y", `${-progress * viewport * 0.13}px`);
+      if (sky) sky.style.transform = `translate3d(0, ${-progress * viewport * 0.68}px, 0)`;
+      if (peak) peak.style.setProperty("--tw-translate-y", `${-progress * viewport * 0.34}px`);
       if (mist) mist.style.transform = `translate3d(0, ${-progress * viewport * 0.2}px, 0)`;
       if (product) {
         const productOffset = (1 - clamp(progress / 0.44, 0, 1)) * viewport * 0.8;
@@ -259,6 +379,27 @@
     section.setAttribute("data-story-container", "");
     buttons.forEach((button, index) => button.setAttribute("data-story-step", String(index)));
 
+    if (section.id === "how-it-works") {
+      const panel = section.querySelector("aside + .min-w-0.flex-1");
+      if (!panel) throw new Error("The story preview panel is missing.");
+      panel.setAttribute("data-story-panel", "");
+      buttons.forEach((button, index) => {
+        const heading = button.querySelector(".heading");
+        if (!heading) throw new Error(`Story step ${index + 1} has no heading.`);
+        let description = heading.nextElementSibling;
+        if (!description) {
+          description = document.createElement("span");
+          description.className = "block overflow-hidden max-lg:hidden";
+          const text = document.createElement("span");
+          text.className = "block pt-2 text-[0.92rem] leading-[1.6] text-ink-muted";
+          description.append(text);
+          heading.after(description);
+        }
+        description.setAttribute("data-story-description", "");
+        description.firstElementChild.textContent = storySteps[index].description;
+      });
+    }
+
     const initialIndex = Math.max(0, buttons.findIndex((button) => button.getAttribute("aria-current") === "step"));
     setStoryStep(buttons, initialIndex);
     scope.querySelectorAll("button").forEach((button) => {
@@ -269,7 +410,7 @@
 
     // This desktop section is several viewports tall, so its scroll position selects the active step.
     return () => {
-      if (window.innerWidth <= 900) return;
+      if (window.innerWidth <= 900 || prefersReducedMotion) return;
       const bounds = section.getBoundingClientRect();
       const travel = Math.max(section.offsetHeight - window.innerHeight, 1);
       const progress = clamp(-bounds.top / travel, 0, 1);
@@ -316,11 +457,20 @@
     wordObserver?.disconnect();
     headerMount.innerHTML = window.__unottrSiteData.headerHtml;
     footerMount.innerHTML = window.__unottrSiteData.footerHtml;
+    resolvePageAssets(headerMount);
+    resolvePageAssets(footerMount);
+    addLanguageSwitch();
+    document.documentElement.lang = language;
+    translateScope(headerMount);
+    translateScope(footerMount);
+    const skipLink = document.querySelector('a[href="#route-content"]');
+    if (skipLink) skipLink.textContent = language === "es" ? "Ir al contenido" : "Skip to content";
 
     if (!page) {
-      document.title = "Page not found · unottr";
+      document.title = language === "es" ? "Página no encontrada · unottr" : "Page not found · unottr";
       pageMount.innerHTML = '<main class="wrap min-h-svh py-48 text-center text-white"><p class="eyebrow">404</p><h1 class="display mt-6 text-5xl">That page is not here.</h1><a class="btn btn-inverse mt-8" href="/">Back to unottr</a></main>';
       updateNavigation("/");
+      translateScope(pageMount);
       return;
     }
 
@@ -331,12 +481,18 @@
     resolvePageAssets(pageMount);
     if (normalized === "/download") {
       [...pageMount.querySelectorAll("h2")].find((heading) => heading.textContent.trim() === "Requirements")?.setAttribute("id", "requirements");
+      [...pageMount.querySelectorAll("h2")].find((heading) => heading.textContent.trim() === "First launch")?.setAttribute("id", "first-launch");
     }
     updateNavigation(normalized);
 
     activeScrollEffects = [setupHero(pageMount), setupStory(pageMount), setupPrivacy(pageMount)].filter(Boolean);
     setupReveals(pageMount);
     scheduleScrollEffects(activeScrollEffects);
+    if (language === "es") {
+      document.title = translateText(page.title);
+      if (description && page.description) description.content = translateText(page.description);
+      translateScope(pageMount);
+    }
 
     if (options.scrollTo) {
       scrollToTop();
@@ -352,6 +508,33 @@
   }
 
   document.addEventListener("click", (event) => {
+    const languageButton = event.target.closest("[data-language]");
+    if (languageButton) {
+      const nextLanguage = languageButton.dataset.language;
+      if (nextLanguage !== "en" && nextLanguage !== "es") return;
+      if (nextLanguage === language) return;
+      const switcher = languageButton.closest(".language-switch");
+      switcher.querySelectorAll("button").forEach((button) => { button.disabled = true; });
+      (nextLanguage === "es" ? loadSpanish() : Promise.resolve()).then(() => {
+        const storyIndex = Number(pageMount.querySelector("[data-story-container]")?.dataset.storyActive);
+        language = nextLanguage;
+        try {
+          window.localStorage.setItem("unottr-language", language);
+        } catch (error) {
+          console.warn("Could not save the selected language.", error);
+        }
+        renderRoute(currentRoute, { preserveScroll: true });
+        const section = pageMount.querySelector("#how-it-works[data-story-container]");
+        if (section && Number.isInteger(storyIndex) && storyIndex >= 0 && storyIndex < storySteps.length) {
+          setStoryStep([...section.querySelectorAll("[data-story-step]")], storyIndex);
+        }
+      }).catch((error) => {
+        console.error("Could not change language.", error);
+        window.alert("No se pudo cargar el español. Inténtalo de nuevo.");
+        switcher.querySelectorAll("button").forEach((button) => { button.disabled = false; });
+      });
+      return;
+    }
     const menuToggle = event.target.closest("[data-menu-toggle]");
     if (menuToggle) {
       const expanded = menuToggle.getAttribute("aria-expanded") !== "true";
@@ -378,7 +561,7 @@
       const buttons = [...section.querySelectorAll("[data-story-step]")];
       const index = Number(storyStep.getAttribute("data-story-step"));
       setStoryStep(buttons, index);
-      if (window.innerWidth > 900) {
+      if (window.innerWidth > 900 && !prefersReducedMotion) {
         const travel = Math.max(section.offsetHeight - window.innerHeight, 1);
         const progress = (index + 0.5) / buttons.length;
         const target = window.scrollY + section.getBoundingClientRect().top + progress * travel;
@@ -396,7 +579,7 @@
       if (!panel) {
         disclosure.setAttribute("aria-expanded", "false");
         if (currentRoute === "/download") {
-          const instructions = [...pageMount.querySelectorAll("h2")].find((heading) => heading.textContent.trim() === "First launch");
+          const instructions = pageMount.querySelector("#first-launch");
           if (instructions && smoothScroll) smoothScroll.scrollTo(instructions, { offset: -32 });
           else instructions?.scrollIntoView({ behavior: prefersReducedMotion ? "auto" : "smooth" });
         } else {
@@ -451,11 +634,30 @@
 
   async function start() {
     // Hash routes keep every page reloadable on a basic static file server.
-    const response = await fetch(`${appBasePath}content/site-data.json`);
+    const [response, storyResponse] = await Promise.all([
+      fetch(`${appBasePath}content/site-data.json`),
+      fetch(`${appBasePath}content/story-data.json`)
+    ]);
     if (!response.ok) throw new Error(`Could not load local route content (${response.status}).`);
-    const siteData = await response.json();
+    if (!storyResponse.ok) throw new Error(`Could not load the story preview (${storyResponse.status}).`);
+    const [siteData, steps] = await Promise.all([response.json(), storyResponse.json()]);
     if (!Array.isArray(siteData.routes) || !siteData.headerHtml || !siteData.footerHtml) {
       throw new Error("The local route data is incomplete.");
+    }
+    if (!Array.isArray(steps) || steps.length !== 5 ||
+        steps.some((step) => typeof step.description !== "string" || typeof step.panelHtml !== "string")) {
+      throw new Error("The story preview data is incomplete.");
+    }
+    storySteps = steps;
+    let savedLanguage = null;
+    try {
+      savedLanguage = window.localStorage.getItem("unottr-language");
+    } catch (error) {
+      console.warn("Could not read the selected language.", error);
+    }
+    if (savedLanguage === "es") {
+      await loadSpanish();
+      language = "es";
     }
     window.__unottrSiteData = siteData;
     pages = new Map(siteData.routes.map((page) => [normalizePath(page.path), page]));
@@ -471,6 +673,6 @@
 
   start().catch((error) => {
     console.error("unottr could not initialize the local site.", error);
-    pageMount.innerHTML = '<main class="wrap min-h-svh py-40 text-center text-white"><p class="eyebrow">Unable to load the page</p><p class="mt-4">Check that you are serving this folder over HTTP and that content/site-data.json is available.</p></main>';
+    pageMount.innerHTML = '<main class="wrap min-h-svh py-40 text-center text-white"><p class="eyebrow">Unable to load the page</p><p class="mt-4">Check that you are serving this folder over HTTP and that the content files are available.</p></main>';
   });
 })();
